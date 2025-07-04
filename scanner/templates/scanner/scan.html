@@ -1,0 +1,230 @@
+{% extends 'scanner/base.html' %}
+{% load static %}
+
+{% block title %}Scan QR Code{% endblock %}
+
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+<style>
+    body {
+        background-color: #f8f9fa;
+        padding-top: 20px;
+    }
+    .scan-container {
+        max-width: 800px;
+        margin: 2rem auto;
+        padding: 2.5rem;
+        background: white;
+        border-radius: 15px;
+        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15);
+        text-align: center;
+    }
+    #scanner-video {
+        width: 100%;
+        max-width: 640px; /* Standard webcam width */
+        height: auto;
+        border: 2px solid #007bff;
+        border-radius: 8px;
+        background-color: #000;
+        margin: 1.5rem auto;
+        display: block;
+    }
+    .scan-result {
+        margin-top: 1.5rem;
+        padding: 1rem;
+        border-radius: 8px;
+        font-weight: bold;
+    }
+    .scan-result.success {
+        background-color: #d4edda;
+        color: #155724;
+        border: 1px solid #c3e6cb;
+    }
+    .scan-result.error {
+        background-color: #f8d7da;
+        color: #721c24;
+        border: 1px solid #f5c6cb;
+    }
+    .passenger-data {
+        text-align: left;
+        margin-top: 1rem;
+        font-size: 0.9rem;
+    }
+    .passenger-data strong {
+        color: #333;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="scan-container">
+        <h1 class="mb-4"><i class="fas fa-qrcode me-2"></i>QR Code Scanner</h1>
+        <p class="lead">Position the QR code within the frame.</p>
+
+        <video id="scanner-video" autoplay></video>
+
+        <div id="scan-result" class="scan-result d-none"></div>
+        <div id="passenger-info" class="passenger-data mt-3 d-none"></div>
+
+        <div class="mt-4">
+            <button id="start-scan-btn" class="btn btn-primary btn-lg">
+                <i class="fas fa-play-circle me-2"></i>Start Scanner
+            </button>
+            <button id="stop-scan-btn" class="btn btn-danger btn-lg d-none">
+                <i class="fas fa-stop-circle me-2"></i>Stop Scanner
+            </button>
+            <a href="{% url 'scanner:dashboard' %}" class="btn btn-secondary btn-lg ms-2">
+                <i class="fas fa-home me-2"></i>Dashboard
+            </a>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script>
+    // This script will handle the webcam access and QR code scanning logic.
+    // It uses jsQR library for QR code detection. For robust real-time scanning,
+    // you might consider a dedicated library like Instascan or a more advanced
+    // setup depending on your requirements.
+
+    const video = document.getElementById('scanner-video');
+    const scanResultDiv = document.getElementById('scan-result');
+    const passengerInfoDiv = document.getElementById('passenger-info');
+    const startScanBtn = document.getElementById('start-scan-btn');
+    const stopScanBtn = document.getElementById('stop-scan-btn');
+    let stream;
+    let canvasElement;
+    let canvasContext;
+    let scanning = false;
+
+    // Request camera permission and start video stream
+    async function startScanner() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); // Prefer back camera
+            video.srcObject = stream;
+            video.setAttribute("playsinline", true); // required for iOS
+            video.play();
+            scanning = true;
+            requestAnimationFrame(tick);
+
+            startScanBtn.classList.add('d-none');
+            stopScanBtn.classList.remove('d-none');
+            scanResultDiv.classList.add('d-none');
+            passengerInfoDiv.classList.add('d-none');
+        } catch (err) {
+            console.error("Error accessing camera: ", err);
+            displayResult(false, "Could not access camera. Please allow camera permissions.", null);
+            stopScanner(); // Ensure buttons revert
+        }
+    }
+
+    function stopScanner() {
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
+        video.pause();
+        video.srcObject = null;
+        scanning = false;
+        startScanBtn.classList.remove('d-none');
+        stopScanBtn.classList.add('d-none');
+    }
+
+    function tick() {
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            if (!canvasElement) {
+                canvasElement = document.createElement('canvas');
+                canvasContext = canvasElement.getContext('2d');
+                document.body.appendChild(canvasElement); // Temporarily add for debugging, remove in production
+                canvasElement.style.display = 'none'; // Hide the canvas
+            }
+
+            canvasElement.height = video.videoHeight;
+            canvasElement.width = video.videoWidth;
+            canvasContext.drawImage(video, 0, 0, canvasElement.width, canvasElement.height);
+            const imageData = canvasContext.getImageData(0, 0, canvasElement.width, canvasElement.height);
+
+            const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                inversionAttempts: "dontInvert", // Or "originalAndInverted"
+            });
+
+            if (code) {
+                // QR code found!
+                stopScanner(); // Stop scanning once a code is found
+                sendQrDataToServer(code.data);
+            }
+        }
+        if (scanning) {
+            requestAnimationFrame(tick);
+        }
+    }
+
+    async function sendQrDataToServer(qrData) {
+        try {
+            const response = await fetch('{% url "scanner:process_qr_scan" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken'), // Get CSRF token
+                },
+                body: JSON.stringify({ qr_data: qrData })
+            });
+            const data = await response.json();
+            displayResult(data.success, data.message, data.passenger_info);
+        } catch (error) {
+            console.error('Error sending QR data:', error);
+            displayResult(false, 'Network error or server unavailable.', null);
+        }
+    }
+
+    function displayResult(success, message, passengerInfo) {
+        scanResultDiv.classList.remove('d-none', 'success', 'error');
+        scanResultDiv.classList.add(success ? 'success' : 'error');
+        scanResultDiv.innerHTML = `<i class="fas ${success ? 'fa-check-circle' : 'fa-times-circle'} me-2"></i> ${message}`;
+
+        passengerInfoDiv.classList.add('d-none');
+        if (passengerInfo) {
+            passengerInfoDiv.classList.remove('d-none');
+            passengerInfoDiv.innerHTML = `
+                <p><strong>Name:</strong> ${passengerInfo.name}</p>
+                <p><strong>Travel Date:</strong> ${passengerInfo.travel_date}</p>
+                <p><strong>Bus Route:</strong> ${passengerInfo.bus_route}</p>
+                <p><strong>Seat Number:</strong> ${passengerInfo.seat_number || 'N/A'}</p>
+                <p><strong>Status:</strong> <span class="badge bg-${passengerInfo.is_active ? 'success' : 'secondary'}">${passengerInfo.is_active ? 'Active' : 'Inactive'}</span></p>
+            `;
+        }
+    }
+
+    // Helper function to get CSRF token
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                // Does this cookie string begin with the name we want?
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    // Event Listeners
+    startScanBtn.addEventListener('click', startScanner);
+    stopScanBtn.addEventListener('click', stopScanner);
+
+    // Stop scanner when leaving the page (optional, but good practice)
+    window.addEventListener('beforeunload', stopScanner);
+
+    // Initial state: hide stop button, show start button
+    document.addEventListener('DOMContentLoaded', () => {
+        stopScanBtn.classList.add('d-none');
+        startScanBtn.classList.remove('d-none');
+    });
+</script>
+{% endblock %}

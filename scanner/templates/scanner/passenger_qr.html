@@ -1,0 +1,270 @@
+{% extends 'scanner/base.html' %}
+{% load static %}
+
+{% block title %}QR Code - {{ passenger.name }}{% endblock %}
+
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+<style>
+    body {
+        background-color: #f8f9fa;
+        padding-top: 20px;
+    }
+    .ticket-container {
+        max-width: 600px;
+        margin: 2rem auto;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border-radius: 20px;
+        padding: 2px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+    }
+
+    .ticket-inner {
+        background: white;
+        border-radius: 18px;
+        padding: 2rem;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .ticket-inner::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 4px;
+        background: linear-gradient(90deg, #667eea, #764ba2);
+    }
+
+    .ticket-header {
+        text-align: center;
+        margin-bottom: 2rem;
+        padding-bottom: 1rem;
+        border-bottom: 2px dashed #e5e7eb;
+    }
+
+    .ticket-title {
+        font-size: 2rem;
+        font-weight: bold;
+        color: #1f2937;
+        margin-bottom: 0.5rem;
+    }
+
+    .ticket-subtitle {
+        font-size: 1.2rem;
+        color: #6b7280;
+    }
+
+    .qr-code-section {
+        text-align: center;
+        margin: 2rem 0;
+    }
+
+    .qr-code-section img {
+        display: block;
+        margin: 0 auto;
+        border: 5px solid #f3f4f6;
+        border-radius: 10px;
+        max-width: 250px; /* Adjust as needed */
+        height: auto;
+    }
+
+    .passenger-details {
+        padding: 1rem 0;
+        border-top: 2px dashed #e5e7eb;
+        margin-top: 2rem;
+    }
+
+    .detail-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.5rem 0;
+    }
+
+    .detail-label {
+        font-weight: bold;
+        color: #4b5563;
+    }
+
+    .detail-value {
+        color: #374151;
+    }
+
+    .date-validation-info {
+        padding: 1rem;
+        border-radius: 8px;
+        margin-top: 1.5rem;
+        font-size: 0.95rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .date-validation-info.valid {
+        background-color: #d1fae5;
+        color: #065f46;
+        border: 1px solid #34d399;
+    }
+    .date-validation-info.invalid {
+        background-color: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #ef4444;
+    }
+    .date-validation-info i {
+        font-size: 1.2rem;
+    }
+    .ticket-footer {
+        text-align: center;
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 2px dashed #e5e7eb;
+        color: #6b7280;
+        font-size: 0.85rem;
+    }
+    .toast-message {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        background-color: #333;
+        color: white;
+        padding: 10px 15px;
+        border-radius: 5px;
+        opacity: 0;
+        transition: opacity 0.3s ease-in-out;
+        z-index: 1000;
+    }
+    .toast-message.show {
+        opacity: 1;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ticket-container">
+    <div class="ticket-inner">
+        <div class="ticket-header">
+            <h2 class="ticket-title">Your Travel Ticket</h2>
+            <p class="ticket-subtitle">Bus Scanner System</p>
+        </div>
+
+        <div class="qr-code-section">
+            {% if qr_code %}
+                <img src="{{ qr_code }}" alt="QR Code for {{ passenger.name }}">
+            {% else %}
+                <p class="alert alert-warning">QR Code not available.</p>
+            {% endif %}
+        </div>
+
+        <div class="passenger-details">
+            <div class="detail-item">
+                <span class="detail-label">Passenger Name:</span>
+                <span class="detail-value">{{ passenger.name }}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Bus Route:</span>
+                <span class="detail-value">{{ passenger.bus_route.name|default:"N/A" }}
+</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Travel Date:</span>
+                <span class="detail-value">{{ passenger.travel_date|date:"F d, Y" }}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Seat Number:</span>
+                <span class="detail-value">{{ passenger.seat_number|default:"N/A" }}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Status:</span>
+                <span class="detail-value">
+                    {% if passenger.is_active %}
+                        <span class="badge bg-success">Active</span>
+                    {% else %}
+                        <span class="badge bg-secondary">Inactive</span>
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+
+        <div class="date-validation-info">
+            </div>
+
+        <div class="ticket-footer">
+            <p>Please present this QR code for boarding.</p>
+        </div>
+
+        <div class="text-center mt-4">
+            <a href="{% url 'scanner:dashboard' %}" class="btn btn-secondary">
+                <i class="fas fa-home me-2"></i>Go to Dashboard
+            </a>
+            <a href="{% url 'scanner:passenger_list' %}" class="btn btn-info ms-2">
+                <i class="fas fa-list me-2"></i>View All Passengers
+            </a>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    function showToast(message) {
+        const toast = document.createElement('div');
+        toast.className = 'toast-message';
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        setTimeout(() => {
+            toast.classList.add('show');
+        }, 100);
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => document.body.removeChild(toast), 300);
+        }, 3000);
+    }
+
+    // Auto-refresh validation status
+    setInterval(() => {
+        const now = new Date();
+        // Ensure passenger.travel_date is correctly formatted for JS Date constructor
+        const travelDate = new Date('{{ passenger.travel_date|date:"Y-m-d" }}');
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const travel = new Date(travelDate.getFullYear(), travelDate.getMonth(), travelDate.getDate());
+
+        const validationInfo = document.querySelector('.date-validation-info');
+        if (validationInfo) {
+            if (travel.getTime() === today.getTime()) {
+                validationInfo.className = 'date-validation-info valid';
+                validationInfo.innerHTML = '<i class="fas fa-check-circle"></i><strong>Valid for Today!</strong> This ticket is valid for boarding today.';
+            } else if (travel > today) {
+                validationInfo.className = 'date-validation-info';
+                validationInfo.innerHTML = '<i class="fas fa-calendar-plus"></i><strong>Future Travel:</strong> This ticket is valid for {{ passenger.travel_date|date:"F d, Y" }}.';
+            } else {
+                validationInfo.className = 'date-validation-info invalid';
+                validationInfo.innerHTML = '<i class="fas fa-exclamation-triangle"></i><strong>Expired:</strong> This ticket was for {{ passenger.travel_date|date:"F d, Y" }} and is no longer valid.';
+            }
+        }
+    }, 60000); // Check every minute
+
+    // Initial check on page load
+    document.addEventListener('DOMContentLoaded', () => {
+        // Trigger the interval logic once on load
+        const now = new Date();
+        const travelDate = new Date('{{ passenger.travel_date|date:"Y-m-d" }}');
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const travel = new Date(travelDate.getFullYear(), travelDate.getMonth(), travelDate.getDate());
+
+        const validationInfo = document.querySelector('.date-validation-info');
+        if (validationInfo) {
+            if (travel.getTime() === today.getTime()) {
+                validationInfo.className = 'date-validation-info valid';
+                validationInfo.innerHTML = '<i class="fas fa-check-circle"></i><strong>Valid for Today!</strong> This ticket is valid for boarding today.';
+            } else if (travel > today) {
+                validationInfo.className = 'date-validation-info';
+                validationInfo.innerHTML = '<i class="fas fa-calendar-plus"></i><strong>Future Travel:</strong> This ticket is valid for {{ passenger.travel_date|date:"F d, Y" }}.';
+            } else {
+                validationInfo.className = 'date-validation-info invalid';
+                validationInfo.innerHTML = '<i class="fas fa-exclamation-triangle"></i><strong>Expired:</strong> This ticket was for {{ passenger.travel_date|date:"F d, Y" }} and is no longer valid.';
+            }
+        }
+    });
+</script>
+{% endblock %}

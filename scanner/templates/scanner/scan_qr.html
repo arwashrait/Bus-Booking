@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Code Scanner</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        .scanner-container {
+            max-width: 600px;
+            margin: 2rem auto;
+            padding: 2rem;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        
+        #qr-reader {
+            width: 100%;
+            border: 2px dashed #dee2e6;
+            border-radius: 8px;
+            padding: 1rem;
+            margin: 1rem 0;
+        }
+        
+        .result-card {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+        }
+        
+        .result-success {
+            background-color: #d1edff;
+            border: 1px solid #0ea5e9;
+            color: #0369a1;
+        }
+        
+        .result-error {
+            background-color: #fee2e2;
+            border: 1px solid #ef4444;
+            color: #dc2626;
+        }
+        
+        .passenger-info {
+            background-color: #f8f9fa;
+            padding: 1rem;
+            border-radius: 6px;
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body class="bg-light">
+    <div class="container">
+        <div class="scanner-container">
+            <h2 class="text-center mb-4">
+                <i class="fas fa-qrcode text-primary me-2"></i>
+                QR Code Scanner
+            </h2>
+            
+            <div class="text-center mb-3">
+                <button id="start-scan" class="btn btn-primary me-2">
+                    <i class="fas fa-camera me-1"></i>
+                    Start Camera
+                </button>
+                <button id="stop-scan" class="btn btn-secondary" disabled>
+                    <i class="fas fa-stop me-1"></i>
+                    Stop Camera
+                </button>
+            </div>
+            
+            <div id="qr-reader"></div>
+            
+            <div class="text-center">
+                <p class="text-muted">
+                    <i class="fas fa-info-circle me-1"></i>
+                    Point your camera at a QR code to scan
+                </p>
+            </div>
+            
+            <div id="scan-result"></div>
+        </div>
+    </div>
+    
+    <script>
+        class QRScanner {
+            constructor() {
+                this.html5QrCode = null;
+                this.isScanning = false;
+                this.init();
+            }
+            
+            init() {
+                this.startBtn = document.getElementById('start-scan');
+                this.stopBtn = document.getElementById('stop-scan');
+                this.resultDiv = document.getElementById('scan-result');
+                
+                this.startBtn.addEventListener('click', () => this.startScanning());
+                this.stopBtn.addEventListener('click', () => this.stopScanning());
+            }
+            
+            async startScanning() {
+                try {
+                    this.html5QrCode = new Html5Qrcode("qr-reader");
+                    
+                    const config = {
+                        fps: 10,
+                        qrbox: { width: 250, height: 250 }
+                    };
+                    
+                    await this.html5QrCode.start(
+                        { facingMode: "environment" },
+                        config,
+                        (decodedText, decodedResult) => {
+                            this.onScanSuccess(decodedText);
+                        },
+                        (errorMessage) => {
+                            // Handle scan errors silently
+                        }
+                    );
+                    
+                    this.isScanning = true;
+                    this.startBtn.disabled = true;
+                    this.stopBtn.disabled = false;
+                    
+                } catch (err) {
+                    console.error('Error starting scanner:', err);
+                    this.showResult('Error starting camera. Please check permissions.', false);
+                }
+            }
+            
+            async stopScanning() {
+                if (this.html5QrCode && this.isScanning) {
+                    try {
+                        await this.html5QrCode.stop();
+                        this.html5QrCode.clear();
+                        this.isScanning = false;
+                        this.startBtn.disabled = false;
+                        this.stopBtn.disabled = true;
+                    } catch (err) {
+                        console.error('Error stopping scanner:', err);
+                    }
+                }
+            }
+            
+            async onScanSuccess(decodedText) {
+                // Stop scanning temporarily
+                await this.stopScanning();
+                
+                // Send to server for validation
+                try {
+                    const response = await fetch('/scan/', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': this.getCSRFToken()
+                        },
+                        body: JSON.stringify({
+                            qr_data: decodedText
+                        })
+                    });
+                    
+                    const data = await response.json();
+                    this.showResult(data.message, data.success, data.passenger);
+                    
+                } catch (error) {
+                    console.error('Error validating QR code:', error);
+                    this.showResult('Error validating QR code', false);
+                }
+            }
+            
+            showResult(message, isSuccess, passenger = null) {
+                const resultClass = isSuccess ? 'result-success' : 'result-error';
+                const icon = isSuccess ? 'fas fa-check-circle' : 'fas fa-exclamation-circle';
+                
+                let passengerInfo = '';
+                if (passenger) {
+                    passengerInfo = `
+                        <div class="passenger-info">
+                            <h6><i class="fas fa-user me-1"></i> Passenger Details:</h6>
+                            <p class="mb-1"><strong>Name:</strong> ${passenger.name}</p>
+                            <p class="mb-1"><strong>Travel Date:</strong> ${passenger.travel_date}</p>
+                            <p class="mb-1"><strong>Route:</strong> ${passenger.bus_route}</p>
+                            ${passenger.seat_number ? `<p class="mb-1"><strong>Seat:</strong> ${passenger.seat_number}</p>` : ''}
+                            <p class="mb-0"><strong>Phone:</strong> ${passenger.phone}</p>
+                        </div>
+                    `;
+                }
+                
+                this.resultDiv.innerHTML = `
+                    <div class="result-card ${resultClass}">
+                        <div class="d-flex align-items-center">
+                            <i class="${icon} me-2"></i>
+                            <span>${message}</span>
+                        </div>
+                        ${passengerInfo}
+                    </div>
+                `;
+                
+                // Auto-clear result after 5 seconds
+                setTimeout(() => {
+                    this.resultDiv.innerHTML = '';
+                }, 5000);
+            }
+            
+            getCSRFToken() {
+                const cookies = document.cookie.split(';');
+                for (let cookie of cookies) {
+                    const [name, value] = cookie.trim().split('=');
+                    if (name === 'csrftoken') {
+                        return value;
+                    }
+                }
+                return '';
+            }
+        }
+        
+        // Initialize scanner when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new QRScanner();
+        });
+    </script>
+</body>
+</html>
